@@ -704,7 +704,7 @@ function drawSidePanel(ctx, state, { hand = 'water', flight = null, market = 0 }
   if (flight) {
     text(ctx, `${flight.visits.length} blooms visited today`, 32, 618, { px: 12.5, weight: 500 });
     text(ctx, `chain peak x${chainMult(flight.chainPeak)}`, 32, 638, { px: 12.5, weight: 700, colour: ACCENT });
-    text(ctx, `+${flight.points} points this flight`, 32, 658, { px: 12.5, weight: 500 });
+    text(ctx, `+${flight.points} points in the full flight`, 32, 658, { px: 12.5, weight: 500 });
   } else {
     text(ctx, 'gates closed — press SPACE', 32, 618, { px: 12.5, colour: INK_SOFT, weight: 500 });
   }
@@ -782,7 +782,7 @@ export function renderDayScene(ctx, state, scene = {}) {
     const line = `${poppedCount} BLOOMS POLLINATED · LAST POP: ${flower.name.toUpperCase()} NECTAR ${flower.nectar + (flower.season === seasonOf(state.day) ? 1 : 0)} x CHAIN x${last.mult} = ${last.points}`;
     drawFitText(ctx, line, GARDEN_X + 168, 736, GARDEN_W - 190, { px: 17, weight: 700 });
     const soFar = flight.visits.slice(0, poppedCount).reduce((a, v) => a + v.points, 0);
-    text(ctx, `${soFar} points banked this flight · the chain pays x2 at 4, x4 at 8, x8 at 16 — plant in rows and let it run`, GARDEN_X + 168, 762, { px: 13, colour: INK_SOFT, weight: 500 });
+    text(ctx, `${soFar} points banked so far this flight · the chain pays x2 at 4, x4 at 8, x8 at 16 — plant in rows and let it run`, GARDEN_X + 168, 762, { px: 13, colour: INK_SOFT, weight: 500 });
   } else {
     text(ctx, 'Release the bees and watch the chain climb: x2 at 4 blooms, x4 at 8, x8 at 16.', GARDEN_X + 24, 748, { px: 16, weight: 600 });
   }

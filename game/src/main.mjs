@@ -37,14 +37,25 @@ function buildNightShot(seed) {
   const s = newGame(seed);
   while (s.day < 40) botDay(s);
   const nightVars = [35, 29, 23, 11]; // Starlight Spike, Moonmilk Rose, Midnight Post Poppy, Moonchime Bell
+  const dayVars = [1, 7, 8, 14, 15, 19, 20, 30]; // grow-4 day varieties, mixed families
   nightVars.forEach((v) => { s.seeds[v] = (s.seeds[v] || 0) + 10; });
-  // the keeper replants beds on EVERY terrace with night-opening varieties —
-  // two on Dawnstep, two on Hivebank, two on Amberfall, the full Moonwell —
+  dayVars.forEach((v) => { s.seeds[v] = (s.seeds[v] || 0) + 10; });
+  // the keeper replants EVERY bed: five moonflower beds on each terrace now,
+  // the other three beds per terrace left ready for the day varieties below —
   // so the photographed night shift works the whole garden, not one terrace
-  const spots = [2, 5, 10, 13, 18, 21, 24, 25, 26, 27, 28, 29, 30, 31];
-  spots.forEach((i) => { s.plots[i].variety = -1; s.plots[i].progress = 0; });
-  spots.forEach((idx, k) => plant(s, idx, nightVars[k % nightVars.length]));
+  const nightLocal = new Set([0, 2, 4, 5, 7]);
+  s.plots.forEach((p) => { p.variety = -1; p.progress = 0; p.dryNights = 0; });
+  let nk = 0;
+  const daySpots = [];
+  s.plots.forEach((p, i) => {
+    if (nightLocal.has(i % 8)) plant(s, i, nightVars[nk++ % nightVars.length]);
+    else daySpots.push(i);
+  });
   for (let n = 0; n < 6; n++) {
+    // three nights in, the fast day varieties go into the remaining beds:
+    // three watered nights bring them only to bud, so the dusk harvest below
+    // passes them by — and the seventh night opens them with the moonflowers
+    if (n === 3) daySpots.forEach((i, k) => plant(s, i, dayVars[k % dayVars.length]));
     s.plots.forEach((p, i) => { if (p.variety >= 0 && p.moisture < 3) water(s, i); });
     resolveNight(s);
   }
@@ -90,16 +101,19 @@ async function boot() {
   } else if (shot === 'fair') {
     const { state } = runCampaign(seed);
     // The campaign ends in deep winter with bare beds; the keeper re-sows a
-    // spread of varieties and grows them two nights so the fair photograph
-    // shows the garden at several stages, as the judge expects to see it.
-    const spread = [0, 12, 24, 30, 6, 18, 3, 27, 9, 21, 33, 15];
+    // spread of varieties — none slower than grow 6, the three slowest being
+    // Frostmere kinds the season hurries — and grows them five watered
+    // nights so the fair photograph shows the garden in full bloom. The
+    // spread holds no night varieties, so the extra nights book no night
+    // points and the fair's own numbers stand untouched.
+    const spread = [0, 12, 30, 6, 18, 15, 5, 17, 34, 24, 9, 21];
     state.plots.forEach((p) => { p.variety = -1; p.progress = 0; p.dryNights = 0; });
     spread.forEach((v) => { state.seeds[v] = (state.seeds[v] || 0) + 3; });
     state.plots.forEach((p, i) => {
       const v = spread[i % spread.length];
       if ((state.seeds[v] || 0) > 0) plant(state, i, v);
     });
-    for (let n = 0; n < 2; n++) {
+    for (let n = 0; n < 5; n++) {
       state.plots.forEach((p, i) => { if (p.variety >= 0) water(state, i); });
       resolveNight(state);
     }
