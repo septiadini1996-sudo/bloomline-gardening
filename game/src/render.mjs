@@ -547,9 +547,10 @@ export function drawBadge(ctx, x, y, label, { fill = ACCENT_FILL, px = 17 } = {}
   return w;
 }
 
-export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
+export function drawGardener(ctx, x, soilY, { watering = false, scale = 1, hero = false } = {}) {
   ctx.save();
   ctx.translate(x, soilY);
+  if (scale !== 1) ctx.scale(scale, scale);
   // legs + boots: rounded, planted a half-step apart
   ctx.fillStyle = '#7A4A35';
   roundRect(ctx, -11, -27, 8.6, 22, 3.5);
@@ -654,6 +655,23 @@ export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
       const dx = 58 + (i % 3) * 7;
       const dy = -18 + Math.floor(i / 3) * 9 + (i % 2) * 3;
       ellipse(ctx, dx, dy, 2.2, 3.2, 'rgba(90,160,220,0.8)');
+    }
+    if (hero) {
+      // the hero's stream caught mid-pour: a bright core inside the arc,
+      // a longer spray of droplets, and the splash where it lands
+      ctx.strokeStyle = 'rgba(190, 225, 250, 0.75)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(60, -21);
+      ctx.quadraticCurveTo(67, -11, 68, 0);
+      ctx.stroke();
+      for (let i = 0; i < 9; i++) {
+        const dx = 63 + (i % 3) * 6.5 + Math.floor(i / 3) * 2.5;
+        const dy = -14 + Math.floor(i / 3) * 10 + (i % 2) * 4;
+        ellipse(ctx, dx, dy, 1.8, 2.8, 'rgba(120, 185, 235, 0.85)');
+      }
+      ellipse(ctx, 69, 3.5, 7.5, 2.4, 'rgba(150, 200, 240, 0.5)');
+      ellipse(ctx, 69, 3, 4, 1.5, 'rgba(220, 240, 255, 0.7)');
     }
   }
   ctx.restore();
@@ -788,7 +806,7 @@ export function drawTerraces(ctx, { night = false } = {}) {
   }
 }
 
-export function drawPlots(ctx, state, { night = false, popped = new Set(), popScale = new Map() } = {}) {
+export function drawPlots(ctx, state, { night = false, popped = new Set(), popScale = new Map(), lush = 1 } = {}) {
   state.plots.forEach((plot, idx) => {
     if (plot.variety < 0) return;
     const p = plotPos(idx);
@@ -801,12 +819,13 @@ export function drawPlots(ctx, state, { night = false, popped = new Set(), popSc
       if (night) {
         lightPool(ctx, p.x, p.soilY + 4, 42, 8, flower.night ? '255, 240, 190' : '165, 180, 255', flower.night ? 0.13 : 0.05);
       } else {
-        lightPool(ctx, p.x, p.soilY + 4, 44, 8, '255, 213, 120', 0.13);
+        lightPool(ctx, p.x, p.soilY + 4, 44 * lush, 8, '255, 213, 120', lush > 1 ? 0.17 : 0.13);
       }
     }
     const isPop = popped.has(idx);
     drawFlower(ctx, p.x, p.soilY, flower, stage, {
       night,
+      scale: night ? 1 : lush,
       pop: isPop ? (popScale.get(idx) ?? 0.5) : 0,
     });
     if (isPop) {
@@ -898,16 +917,19 @@ export function drawCalendar(ctx, state, { night = false } = {}) {
 
 // ---- shared scene pieces -------------------------------------------------------
 
-function drawTerraceLabels(ctx, { night = false } = {}) {
+function drawTerraceLabels(ctx, { night = false, shift = {} } = {}) {
   for (let t = 0; t < 4; t++) {
     const y = TERRACE_Y[t];
-    // indented past the gardener, who stands at the left end of Hivebank
-    text(ctx, TERRACES[t].name.toUpperCase(), GARDEN_X + 78, y - 15, {
+    // indented past the gardener, who stands at the left end of Hivebank —
+    // the day frame's hero keeper stands taller, so his two terraces'
+    // names shift further right to stay clear of his hat and his can
+    const dx = shift[t] ?? 0;
+    text(ctx, TERRACES[t].name.toUpperCase(), GARDEN_X + 78 + dx, y - 15, {
       px: 12.5, colour: night ? '#C9D4F2' : '#3E5A34', weight: 700,
     });
     setFont(ctx, 12.5, 700);
     const nw = ctx.measureText(TERRACES[t].name.toUpperCase()).width;
-    text(ctx, `· ${TERRACES[t].note}`, GARDEN_X + 84 + nw, y - 15, {
+    text(ctx, `· ${TERRACES[t].note}`, GARDEN_X + 84 + nw + dx, y - 15, {
       px: 11.5, colour: night ? '#8FA0CC' : '#5E7A52', weight: 500,
     });
   }
@@ -1020,12 +1042,24 @@ export function renderDayScene(ctx, state, scene = {}) {
   }
   drawSky(ctx, { weather: state.weather });
   drawTerraces(ctx);
-  drawPlots(ctx, state, { popped, popScale });
-  drawTerraceLabels(ctx);
+  drawPlots(ctx, state, { popped, popScale, lush: 1.38 });
+  drawTerraceLabels(ctx, { shift: { 0: 150, 1: 150 } });
   // hives on Hivebank's right end, gardener at its left, can in hand
   glowDiscs(ctx, 1228, TERRACE_Y[1] + 40, 30, '255, 205, 110', [0.04, 0.06, 0.08]);
   drawHive(ctx, 1228, TERRACE_Y[1] + 66);
-  drawGardener(ctx, 268, TERRACE_Y[1] + 66, { watering: scene.hand === 'water' || !scene.hand });
+  // the keeper, hero scale — two terraces tall, standing on Hivebank's path
+  // in the golden light, his can mid-pour onto the plot beside him
+  glowDiscs(ctx, 330, 300, 60, '255, 205, 110', [0.05, 0.07, 0.09]);
+  drawGardener(ctx, 282, TERRACE_Y[1] + 66, { watering: scene.hand === 'water' || !scene.hand, scale: 2.55, hero: true });
+  // his bees swarm round him — over his hat, his can and the first Hivebank
+  // blooms he is watering, each at its own tilt and wing-beat
+  const swarm = [
+    [352, 196, 1, 0.4, 1.3, -0.15], [408, 238, -1, 1.9, 1.45, 0.1],
+    [330, 292, 1, 3.1, 1.2, 0.18], [462, 286, -1, 0.8, 1.38, -0.08],
+    [392, 168, 1, 2.4, 1.15, -0.2], [505, 330, -1, 1.2, 1.28, 0.14],
+    [300, 246, -1, 2.8, 1.22, 0.06],
+  ];
+  swarm.forEach(([bx, by, dir, t, sc, rot]) => drawBee(ctx, bx, by, { dir, t, scale: sc, rot }));
   if (flight && poppedCount > 0) {
     // the bloomline the bees walked, dotted in amber
     const path = flight.visits.slice(0, poppedCount).map((v) => {
@@ -1046,29 +1080,82 @@ export function renderDayScene(ctx, state, scene = {}) {
     if (last && last.mult >= 2) {
       const p = plotPos(last.plot);
       drawBadge(ctx, p.x + 34, p.soilY - 78, `x${last.mult}`, { px: 19, fill: '#FFCF4D' });
+      // the latest pop caught mid-burst at the top chain tier: sparkles
+      // radiating off the bloom, loose petals and nectar glints in the air
+      const bx = p.x;
+      const by = p.soilY - 72;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(232, 147, 12, 0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.4;
+        const r0 = 30 + (i % 2) * 5;
+        const r1 = r0 + 9 + (i % 3) * 3;
+        ctx.beginPath();
+        ctx.moveTo(bx + Math.cos(a) * r0, by + Math.sin(a) * r0 * 0.82);
+        ctx.lineTo(bx + Math.cos(a) * r1, by + Math.sin(a) * r1 * 0.82);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.13 + 0.7;
+        const d = 40 + (i % 3) * 9;
+        ellipse(ctx, bx + Math.cos(a) * d, by + Math.sin(a) * d * 0.8, 2.4, 2.4, 'rgba(255, 182, 39, 0.9)');
+      }
+      // a four-point glint star at the burst's heart
+      ctx.fillStyle = 'rgba(255, 246, 200, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 13);
+      ctx.quadraticCurveTo(bx + 2.6, by - 2.6, bx + 13, by);
+      ctx.quadraticCurveTo(bx + 2.6, by + 2.6, bx, by + 13);
+      ctx.quadraticCurveTo(bx - 2.6, by + 2.6, bx - 13, by);
+      ctx.quadraticCurveTo(bx - 2.6, by - 2.6, bx, by - 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
-    // floating points on the last three pops, high above the badge line
+    // floating points on the last three pops, high above the badge line —
+    // each with a small nectar glint still hanging in the air beside it
     flight.visits.slice(Math.max(0, poppedCount - 3), poppedCount).forEach((v) => {
       const p = plotPos(v.plot);
       text(ctx, `+${v.points}`, p.x, p.soilY - 120, { px: 15, colour: ACCENT, align: 'center', weight: 700 });
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 240, 180, 0.9)';
+      const gx = p.x + 15;
+      const gy = p.soilY - 92;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 6);
+      ctx.quadraticCurveTo(gx + 1.4, gy - 1.4, gx + 6, gy);
+      ctx.quadraticCurveTo(gx + 1.4, gy + 1.4, gx, gy + 6);
+      ctx.quadraticCurveTo(gx - 1.4, gy + 1.4, gx - 6, gy);
+      ctx.quadraticCurveTo(gx - 1.4, gy - 1.4, gx, gy - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     });
     // bees: two resting on recent pops — each tilted its own way, wings at
-    // its own beat — and one mid-flight, nose along the climb to the next
+    // its own beat — two more working the burst, and one mid-flight, nose
+    // along the climb to the next
     const beeSpots = flight.visits.slice(Math.max(0, poppedCount - 2), poppedCount);
     beeSpots.forEach((v, i) => {
       const p = plotPos(v.plot);
       drawBee(ctx, p.x + 16, p.soilY - 62, {
         dir: i % 2 === 0 ? 1 : -1, t: i * 1.7,
-        rot: i % 2 === 0 ? -0.14 : 0.12, scale: 0.96 + i * 0.07,
+        rot: i % 2 === 0 ? -0.14 : 0.12, scale: 1.28 + i * 0.08,
       });
     });
+    if (last) {
+      const p = plotPos(last.plot);
+      drawBee(ctx, p.x - 52, p.soilY - 96, { dir: 1, t: 2.2, scale: 1.34, rot: -0.18 });
+      drawBee(ctx, p.x + 58, p.soilY - 44, { dir: -1, t: 0.9, scale: 1.22, rot: 0.16 });
+    }
     const next = flight.visits[poppedCount];
     if (next) {
       const a = plotPos(last.plot);
       const b = plotPos(next.plot);
       const dir = b.x > a.x ? 1 : -1;
       const tilt = Math.max(-0.42, Math.min(0.42, (b.soilY - a.soilY) * 0.004)) * dir;
-      drawBee(ctx, (a.x + b.x) / 2, (a.soilY + b.soilY) / 2 - 66, { dir, t: 0.6, rot: tilt, scale: 1.05 });
+      drawBee(ctx, (a.x + b.x) / 2, (a.soilY + b.soilY) / 2 - 66, { dir, t: 0.6, rot: tilt, scale: 1.32 });
       drawTrail(ctx, [{ x: a.x, y: a.soilY - 56 }, { x: (a.x + b.x) / 2, y: (a.soilY + b.soilY) / 2 - 66 }], { alpha: 0.35 });
     }
   }
@@ -1293,7 +1380,7 @@ export function renderFair(ctx, state, fair = state.lastFair) {
     ctx.restore();
   }
   drawTerraces(ctx);
-  drawPlots(ctx, state);
+  drawPlots(ctx, state, { lush: 1.38 });
   drawTerraceLabels(ctx);
   // the judging table over the lower terraces
   ctx.fillStyle = '#8A6642';
@@ -1320,7 +1407,7 @@ export function renderFair(ctx, state, fair = state.lastFair) {
     ctx.lineTo(x - 6, 566);
     ctx.closePath();
     ctx.fill();
-    drawFlower(ctx, x, 566, FLOWERS[vi], 4, { scale: 0.8 });
+    drawFlower(ctx, x, 566, FLOWERS[vi], 4, { scale: 0.95 });
   });
   Object.keys(HONEYS).slice(0, 5).forEach((_, i) => {
     drawJar(ctx, 960 + i * 52, 596, 0.65 + (i % 3) * 0.15, { h: 38 });

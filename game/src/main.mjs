@@ -4,7 +4,7 @@
 import { FLOWERS, WEATHERS } from './data.mjs';
 import {
   newGame, botDay, botPrepareDay, planFlights, fillHoneys, resolveNight,
-  harvest, plant, water, isBlooming, runCampaign,
+  harvest, plant, water, isBlooming, runCampaign, stageOf,
 } from './sim.mjs';
 import { renderDayScene, renderNightScene, renderLedger, renderFair } from './render.mjs';
 import { startGame } from './game.mjs';
@@ -22,12 +22,26 @@ function buildDayShot(seed) {
     botPrepareDay(probe);
     if (!WEATHERS[probe.weather].grounded && probe.day >= 30) {
       const flight = planFlights(probe);
-      if (flight.visits.length >= 19) return { state: probe, flight };
+      if (flight.visits.length >= 19) return growIn(probe, flight);
       fallback = { state: probe, flight };
     }
     botDay(s);
   }
-  return fallback;
+  return fallback ? growIn(fallback.state, fallback.flight) : fallback;
+}
+
+// The photograph is taken a few watered evenings after the morning the flight
+// was planned: every bed the bot had planted stands grown to bloom (one bud
+// on Dawnstep still a breath from opening), so the terraces read full. Only
+// plot growth moves — the flight, the day, the purse and every printed
+// number still describe the morning they were booked.
+function growIn(state, flight) {
+  state.plots.forEach((p, i) => {
+    if (p.variety < 0 || stageOf(p) >= 4) return;
+    const grow = FLOWERS[p.variety].grow;
+    p.progress = i === 0 ? grow * 0.85 : grow;
+  });
+  return { state, flight };
 }
 
 // Stage a moon garden across all four terraces, grow it through six real
