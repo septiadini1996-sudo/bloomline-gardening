@@ -123,12 +123,57 @@ function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.fill();
 }
 
+// Deterministic per-instance variation: the same spot in the same frame always
+// hashes the same, so stills stay reproducible while no two plants, bees or
+// moths are stamped from one mould.
+export function hash01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+// A halo of light: three nested translucent discs, largest faintest — layered
+// flat vector light, never a gradient.
+export function glowDiscs(ctx, x, y, r, rgb, alphas = [0.05, 0.07, 0.09]) {
+  const scales = [1.9, 1.4, 1.0];
+  scales.forEach((s, i) => {
+    ellipse(ctx, x, y, r * s, r * s, `rgba(${rgb}, ${alphas[i]})`);
+  });
+}
+
+// A pool of light gathered on the ground: three nested translucent ellipses.
+export function lightPool(ctx, x, y, rx, ry, rgb, alpha) {
+  ellipse(ctx, x, y, rx * 1.55, ry * 1.7, `rgba(${rgb}, ${alpha * 0.45})`);
+  ellipse(ctx, x, y, rx * 1.18, ry * 1.25, `rgba(${rgb}, ${alpha * 0.7})`);
+  ellipse(ctx, x, y, rx, ry, `rgba(${rgb}, ${alpha})`);
+}
+
+// Deepen the frame's edges in three flat steps so the garden sits inside a
+// pool of light. Drawn over the scene, under every panel and line of text.
+export function vignette(ctx, { night = false } = {}) {
+  const rgb = night ? '5, 8, 26' : '58, 36, 14';
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    ctx.strokeStyle = `rgba(${rgb}, ${0.05 + i * 0.014})`;
+    ctx.lineWidth = 16;
+    ctx.strokeRect(8 + i * 15, 8 + i * 15, W - 16 - i * 30, H - 16 - i * 30);
+  }
+  ctx.restore();
+}
+
 // ---- the flowers -------------------------------------------------------------
 // One procedural drawing per family shape, at any of the 5 growth stages.
 
 export function drawFlower(ctx, x, soilY, flower, stage, { scale = 1, night = false, pop = 0 } = {}) {
   if (stage < 0) return;
-  const stemTop = soilY - [0, 12, 28, 40, 46][stage] * scale;
+  // every plant an individual: a hash of its spot leans the stem, turns the
+  // bloom and swells or slims the whole plant a touch — same spot, same plant,
+  // every render, so the stills stay deterministic
+  const h1 = hash01(Math.round(x * 3.1 + soilY * 5.3 + stage * 7.7));
+  const h2 = hash01(Math.round(x * 7.9 + soilY * 1.3 + stage * 3.1));
+  const vs = scale * (0.93 + h1 * 0.14);
+  const lean = (h2 - 0.5) * 9 * scale;
+  const stemTop = soilY - [0, 12, 28, 40, 46][stage] * vs;
+  const headX = x + lean * (stage >= 2 ? 1 : 0.4);
   ctx.save();
   // soil mound
   ellipse(ctx, x, soilY + 2, 20 * scale, 5 * scale, night ? '#3A3358' : '#8A6642');
@@ -137,193 +182,351 @@ export function drawFlower(ctx, x, soilY, flower, stage, { scale = 1, night = fa
     ctx.restore();
     return;
   }
-  // stem and leaves
+  // stem: a real curve, bowing with the lean
   ctx.strokeStyle = night ? '#3F6B4C' : LEAF;
-  ctx.lineWidth = 3 * scale;
+  ctx.lineWidth = 3 * vs;
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(x, soilY);
-  ctx.quadraticCurveTo(x + 3 * scale, (soilY + stemTop) / 2, x, stemTop);
+  ctx.quadraticCurveTo(x + lean * 0.3 + 3 * vs, (soilY + stemTop) / 2, headX, stemTop);
   ctx.stroke();
+  // two leaves at varied heights, angles and lengths along the stem
   ctx.fillStyle = night ? '#3F6B4C' : LEAF;
-  for (const side of [-1, 1]) {
+  const leafAt = (frac, side, len, ang) => {
+    const ly = soilY - (soilY - stemTop) * frac;
+    const lx = x + lean * frac * 0.8;
     ctx.beginPath();
-    ctx.ellipse(x + side * 7 * scale, soilY - 12 * scale, 7 * scale, 3.4 * scale, side * 0.6, 0, Math.PI * 2);
+    ctx.ellipse(lx + side * len * vs * 0.55, ly, len * vs, len * 0.42 * vs, side * ang, 0, Math.PI * 2);
     ctx.fill();
-  }
+  };
+  leafAt(0.30 + h1 * 0.12, -1, 6.2 + h2 * 2.4, 0.50 + h1 * 0.35);
+  leafAt(0.54 + h2 * 0.12, 1, 5.4 + h1 * 2.6, 0.45 + h2 * 0.40);
   if (stage === 1) {
-    ellipse(ctx, x, stemTop, 4.4 * scale, 6 * scale, night ? '#4C7A57' : '#6FA85C');
+    ellipse(ctx, headX, stemTop, 4.4 * vs, 6 * vs, night ? '#4C7A57' : '#6FA85C');
     ctx.restore();
     return;
   }
   if (stage === 2) {
-    ellipse(ctx, x, stemTop - 2 * scale, 4 * scale, 7 * scale, night ? '#4C7A57' : '#6FA85C');
+    ellipse(ctx, headX, stemTop - 2 * vs, 4 * vs, 7 * vs, night ? '#4C7A57' : '#6FA85C');
     ctx.restore();
     return;
   }
   const colour = flower.colour;
   if (stage === 3) {
-    // closed bud
+    // closed bud, cupped by a sepal arc that follows the lean
     ctx.beginPath();
-    ctx.ellipse(x, stemTop - 4 * scale, 6 * scale, 9 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(headX, stemTop - 4 * vs, 6 * vs, 9 * vs, lean * 0.02, 0, Math.PI * 2);
     ctx.fillStyle = colour;
     ctx.fill();
     ctx.strokeStyle = night ? '#3F6B4C' : LEAF;
-    ctx.lineWidth = 1.6 * scale;
+    ctx.lineWidth = 1.6 * vs;
     ctx.beginPath();
-    ctx.moveTo(x - 5 * scale, stemTop + 2 * scale);
-    ctx.quadraticCurveTo(x, stemTop - 12 * scale, x + 5 * scale, stemTop + 2 * scale);
+    ctx.moveTo(headX - 5 * vs, stemTop + 2 * vs);
+    ctx.quadraticCurveTo(headX, stemTop - 12 * vs, headX + 5 * vs, stemTop + 2 * vs);
     ctx.stroke();
     ctx.restore();
     return;
   }
   // stage 4: full bloom, drawn per family shape; pop swells it briefly
-  const r = (15 + pop * 5) * scale;
-  const cy = stemTop - 6 * scale;
+  const r = (15 + pop * 5) * vs;
+  const cy = stemTop - 6 * vs;
+  const rot = (h1 - 0.5) * 0.9;
   if (night && flower.night) {
-    // moonlight halo: two flat translucent discs, no gradient
-    ellipse(ctx, x, cy, r * 2.5, r * 2.5, 'rgba(255, 244, 190, 0.13)');
-    ellipse(ctx, x, cy, r * 1.7, r * 1.7, 'rgba(255, 244, 190, 0.16)');
+    // moonlight halo: three flat translucent discs, no gradient
+    ellipse(ctx, headX, cy, r * 3.4, r * 3.4, 'rgba(255, 244, 190, 0.07)');
+    ellipse(ctx, headX, cy, r * 2.5, r * 2.5, 'rgba(255, 244, 190, 0.13)');
+    ellipse(ctx, headX, cy, r * 1.7, r * 1.7, 'rgba(255, 244, 190, 0.16)');
   }
   ctx.fillStyle = colour;
-  ctx.strokeStyle = 'rgba(70, 51, 42, 0.35)';
-  ctx.lineWidth = 1.2 * scale;
+  ctx.strokeStyle = 'rgba(70, 51, 42, 0.45)';
+  ctx.lineWidth = 1.3 * vs;
   const shape = FAMILIES[flower.family].shape;
   if (shape === 'daisy') {
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
+      const a = rot + (i / 8) * Math.PI * 2;
+      const pr = r * (i % 2 === 0 ? 0.52 : 0.46);
       ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * r * 0.72, cy + Math.sin(a) * r * 0.72, r * 0.52, r * 0.3, a, 0, Math.PI * 2);
+      ctx.ellipse(headX + Math.cos(a) * r * 0.72, cy + Math.sin(a) * r * 0.72, pr, r * 0.3, a, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    ellipse(ctx, x, cy, r * 0.42, r * 0.42, '#B97A1E');
+    ellipse(ctx, headX, cy, r * 0.42, r * 0.42, '#B97A1E');
+    for (let i = 0; i < 3; i++) {
+      const a = rot * 2 + i * 2.1;
+      ellipse(ctx, headX + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2, r * 0.07, r * 0.07, '#8A5A18');
+    }
   } else if (shape === 'bell') {
     // three bells at staggered heights, wide flares, air between them
-    for (const [dx, dy] of [[-0.58, 2], [0, -3.5], [0.58, 2]]) {
-      const bx = x + dx * r;
-      const by = cy + dy * scale;
+    [[-0.58, 2, 0.94], [0, -3.5, 1.06], [0.58, 2, 0.97]].forEach(([dx, dy, bs], bi) => {
+      const bx = headX + dx * r;
+      const by = cy + dy * vs;
+      const br = r * bs;
       ctx.beginPath();
-      ctx.moveTo(bx - r * 0.3, by - r * 0.52);
-      ctx.quadraticCurveTo(bx - r * 0.38, by + r * 0.5, bx - r * 0.58, by + r * 0.74);
-      ctx.lineTo(bx + r * 0.58, by + r * 0.74);
-      ctx.quadraticCurveTo(bx + r * 0.38, by + r * 0.5, bx + r * 0.3, by - r * 0.52);
+      ctx.moveTo(bx - br * 0.3, by - br * 0.52);
+      ctx.quadraticCurveTo(bx - br * 0.38, by + br * 0.5, bx - br * 0.58, by + br * 0.74);
+      ctx.lineTo(bx + br * 0.58, by + br * 0.74);
+      ctx.quadraticCurveTo(bx + br * 0.38, by + br * 0.5, bx + br * 0.3, by - br * 0.52);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    }
-    ellipse(ctx, x, cy + r * 0.8, r * 0.18, r * 0.11, '#B97A1E');
+      if (bi === 1) ellipse(ctx, bx - br * 0.18, by + br * 0.1, br * 0.13, br * 0.3, 'rgba(255,252,235,0.35)');
+    });
+    ellipse(ctx, headX, cy + r * 0.8, r * 0.18, r * 0.11, '#B97A1E');
   } else if (shape === 'puff') {
     for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const d = r * 0.45;
-      ellipse(ctx, x + Math.cos(a) * d, cy + Math.sin(a) * d, r * 0.42, r * 0.42, colour);
+      const a = rot + (i / 9) * Math.PI * 2;
+      const d = r * 0.45 * (0.88 + hash01(Math.round(x + i * 13.7)) * 0.24);
+      ellipse(ctx, headX + Math.cos(a) * d, cy + Math.sin(a) * d, r * 0.42, r * 0.42, colour);
     }
-    ellipse(ctx, x, cy, r * 0.55, r * 0.55, colour);
-    ellipse(ctx, x - r * 0.2, cy - r * 0.2, r * 0.16, r * 0.16, 'rgba(255,255,255,0.5)');
+    ellipse(ctx, headX, cy, r * 0.55, r * 0.55, colour);
+    ellipse(ctx, headX - r * 0.2, cy - r * 0.2, r * 0.16, r * 0.16, 'rgba(255,255,255,0.5)');
+    ellipse(ctx, headX + r * 0.3, cy + r * 0.18, r * 0.09, r * 0.09, 'rgba(255,255,255,0.45)');
   } else if (shape === 'cup') {
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      const a = rot + (i / 5) * Math.PI * 2 - Math.PI / 2;
       ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * r * 0.5, cy + Math.sin(a) * r * 0.5, r * 0.62, r * 0.4, a, 0, Math.PI * 2);
+      ctx.ellipse(headX + Math.cos(a) * r * 0.5, cy + Math.sin(a) * r * 0.5, r * 0.62, r * 0.4, a, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    ellipse(ctx, x, cy, r * 0.34, r * 0.34, '#5B3A29');
+    ellipse(ctx, headX, cy, r * 0.34, r * 0.34, '#5B3A29');
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      ellipse(ctx, x + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2, r * 0.07, r * 0.07, ACCENT_FILL);
+      const a = rot + (i / 5) * Math.PI * 2;
+      ellipse(ctx, headX + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2, r * 0.07, r * 0.07, ACCENT_FILL);
     }
   } else if (shape === 'spiral') {
     for (let ring = 0; ring < 3; ring++) {
       const rr = r * (1 - ring * 0.28);
       ctx.beginPath();
-      ctx.arc(x, cy, rr, ring * 1.2, ring * 1.2 + Math.PI * 1.55);
+      ctx.arc(headX, cy, rr, rot * 2 + ring * 1.2, rot * 2 + ring * 1.2 + Math.PI * 1.55);
       ctx.lineWidth = r * 0.3;
       ctx.strokeStyle = colour;
       ctx.stroke();
     }
-    ellipse(ctx, x, cy, r * 0.2, r * 0.2, '#B97A1E');
+    ellipse(ctx, headX, cy, r * 0.2, r * 0.2, '#B97A1E');
   } else {
-    // spike: a tower of small bells up a central stem
+    // spike: a tower of small bells up a stem that follows the lean
     ctx.strokeStyle = night ? '#3F6B4C' : LEAF;
-    ctx.lineWidth = 2.4 * scale;
+    ctx.lineWidth = 2.4 * vs;
     ctx.beginPath();
     ctx.moveTo(x, soilY);
-    ctx.lineTo(x, stemTop - 16 * scale);
+    ctx.quadraticCurveTo(x + lean * 0.5, (soilY + stemTop) / 2, headX, stemTop - 16 * vs);
     ctx.stroke();
     for (let i = 0; i < 6; i++) {
-      const yy = stemTop - 2 * scale - i * 4.6 * scale;
+      const yy = stemTop - 2 * vs - i * 4.6 * vs;
       const side = i % 2 === 0 ? -1 : 1;
-      ellipse(ctx, x + side * 4.4 * scale, yy, 4.6 * scale, 3.6 * scale, colour);
+      const jx = (hash01(Math.round(x * 2.3 + i * 17.9)) - 0.5) * 2.4 * vs;
+      ellipse(ctx, headX + side * 4.4 * vs + jx, yy, (4.6 - i * 0.28) * vs, (3.6 - i * 0.2) * vs, colour);
     }
-    ellipse(ctx, x, stemTop - 26 * scale, 4 * scale, 5 * scale, colour);
+    ellipse(ctx, headX, stemTop - 26 * vs, 4 * vs, 5 * vs, colour);
+    ellipse(ctx, headX - 1.4 * vs, stemTop - 27.5 * vs, 1.5 * vs, 2 * vs, 'rgba(255,252,235,0.4)');
+  }
+  if (shape !== 'spike') {
+    // the key light catches the bloom's upper left: one soft flat highlight
+    ctx.save();
+    ctx.translate(headX, cy);
+    ctx.rotate(-0.5);
+    ellipse(ctx, -r * 0.3, -r * 0.34, r * 0.44, r * 0.24, night ? 'rgba(255, 250, 220, 0.16)' : 'rgba(255, 252, 235, 0.20)');
+    ctx.restore();
   }
   ctx.restore();
 }
 
 // ---- bees, moths, gardener ----------------------------------------------------
 
-export function drawBee(ctx, x, y, { dir = 1, t = 0, scale = 1 } = {}) {
+export function drawBee(ctx, x, y, { dir = 1, t = 0, scale = 1, rot = 0 } = {}) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.rotate(rot);
   ctx.scale(dir * scale, scale);
-  // wings (blurred ellipses, offset by wingbeat phase t)
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-  const flap = Math.sin(t * 40) * 3;
+  const flap = Math.sin(t * 40);
+  // legs: three little bent strokes under the body
+  ctx.strokeStyle = 'rgba(70,51,42,0.75)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  for (const lx of [-4.5, 0, 4.5]) {
+    ctx.beginPath();
+    ctx.moveTo(lx, 5.2);
+    ctx.lineTo(lx - 1.6, 9.2);
+    ctx.stroke();
+  }
+  // wings: the ghost of the last beat, then two layered wings at this beat's
+  // pose — each bee's t puts its wings somewhere different in the stroke
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
   ctx.beginPath();
-  ctx.ellipse(-1, -8 + flap * 0.4, 7, 3.4, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(-1, -8.8 - flap * 1.6, 7.4, 3.1, -0.5 - flap * 0.18, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.beginPath();
-  ctx.ellipse(3, -8 - flap * 0.4, 6, 3, 0.5, 0, Math.PI * 2);
+  ctx.ellipse(-1.6, -8 + flap * 1.8, 7, 3.4, -0.55 + flap * 0.22, 0, Math.PI * 2);
   ctx.fill();
-  // body
+  ctx.fillStyle = 'rgba(235, 242, 255, 0.6)';
+  ctx.beginPath();
+  ctx.ellipse(3.4, -7.4 - flap * 1.4, 5.6, 2.7, 0.5 - flap * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  // body: amber, with the stripes clipped inside its curve
   ctx.beginPath();
   ctx.ellipse(0, 0, 10, 7, 0, 0, Math.PI * 2);
   ctx.fillStyle = ACCENT_FILL;
   ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = INK;
+  ctx.fillRect(-5.4, -7.5, 3.2, 15);
+  ctx.fillRect(1.2, -7.5, 3.2, 15);
+  ctx.restore();
+  // a soft sheen along the back, toward the light
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 10, 7, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ellipse(ctx, -2.5, -4.6, 6.4, 2.6, 'rgba(255, 246, 200, 0.45)');
+  ctx.restore();
+  // stinger
+  ctx.beginPath();
+  ctx.moveTo(-9.4, -1.7);
+  ctx.lineTo(-13.2, 0);
+  ctx.lineTo(-9.4, 1.7);
+  ctx.closePath();
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 10, 7, 0, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(70,51,42,0.4)';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = INK;
-  ctx.fillRect(-4.5, -6.4, 3.4, 12.8);
-  ctx.fillRect(2.2, -6.6, 3.4, 13.2);
-  ellipse(ctx, 8.6, -1.4, 1.4, 1.4, INK); // eye
+  // head: a dark cap at the front with one bright eye
+  ellipse(ctx, 8.2, -0.4, 4.3, 4.6, INK);
+  ellipse(ctx, 9.4, -1.9, 1.3, 1.3, '#FFF7E6');
+  // antennae: two fine curves with dotted tips
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(9.5, -3.6);
+  ctx.quadraticCurveTo(13, -8.5, 15.5, -8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(8.2, -4.4);
+  ctx.quadraticCurveTo(10.5, -10, 13.4, -10.6);
+  ctx.stroke();
+  ellipse(ctx, 15.5, -8, 1.2, 1.2, INK);
+  ellipse(ctx, 13.4, -10.6, 1.2, 1.2, INK);
   ctx.restore();
 }
 
-export function drawMoth(ctx, x, y, { t = 0, scale = 1 } = {}) {
+export function drawMoth(ctx, x, y, { t = 0, scale = 1, rot = 0 } = {}) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.rotate(rot);
   ctx.scale(scale, scale);
-  const flap = Math.sin(t * 22) * 0.35;
-  ctx.fillStyle = 'rgba(240, 238, 255, 0.9)';
+  const flap = Math.sin(t * 22);
+  for (const side of [-1, 1]) {
+    // the ghost of the last beat, fainter and further open
+    ctx.fillStyle = 'rgba(240, 238, 255, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(side * 6.4, -1.4, 7.6, 3.8, side * (0.66 - flap * 0.3), 0, Math.PI * 2);
+    ctx.fill();
+    // hindwing: lower, smaller, a shade deeper
+    ctx.fillStyle = 'rgba(214, 208, 245, 0.75)';
+    ctx.beginPath();
+    ctx.ellipse(side * 4.6, 2.4, 5.2, 2.8, side * (0.25 + flap * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+    // forewing
+    ctx.fillStyle = 'rgba(243, 240, 255, 0.92)';
+    ctx.beginPath();
+    ctx.ellipse(side * 6.4, -2.2, 7.6, 3.9, side * (0.5 + flap * 0.35), 0, Math.PI * 2);
+    ctx.fill();
+    // one soft eyespot on each forewing
+    ellipse(ctx, side * 8.8, -3.1, 1.7, 1.2, 'rgba(190, 180, 235, 0.8)');
+  }
+  // body: a soft segmented teardrop with a pale head
+  ellipse(ctx, 0, 0, 3.3, 5.2, '#CFC8E8');
+  ctx.strokeStyle = 'rgba(90, 80, 140, 0.5)';
+  ctx.lineWidth = 1;
+  for (const yy of [-1.8, 0.4, 2.6]) {
+    ctx.beginPath();
+    ctx.moveTo(-2.6, yy);
+    ctx.quadraticCurveTo(0, yy + 1.1, 2.6, yy);
+    ctx.stroke();
+  }
+  ellipse(ctx, 0, -5.2, 2.1, 2.1, '#B9B0DE');
+  ellipse(ctx, -0.7, -5.8, 0.7, 0.7, 'rgba(255,255,255,0.7)');
+  // feathery antennae: a curved rib with three fine barbs
+  ctx.strokeStyle = 'rgba(220, 214, 248, 0.9)';
+  ctx.lineWidth = 1;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(side * 6, -2, 7, 3.6, side * (0.5 + flap), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(side * 1.2, -6.4);
+    ctx.quadraticCurveTo(side * 4.4, -9.8, side * 7.4, -9.2);
+    ctx.stroke();
+    for (let b = 0; b < 3; b++) {
+      const bx = side * (2.6 + b * 1.7);
+      ctx.beginPath();
+      ctx.moveTo(bx, -7.8 - b * 0.7);
+      ctx.lineTo(bx + side * 0.8, -9.6 - b * 0.5);
+      ctx.stroke();
+    }
   }
-  ellipse(ctx, 0, 0, 3.2, 5, '#CFC8E8');
   ctx.restore();
 }
 
 export function drawTrail(ctx, points, { colour = ACCENT, alpha = 0.55, dash = [2, 7] } = {}) {
   if (points.length < 2) return;
+  // one smooth curve through every point (Catmull-Rom carried by beziers),
+  // so a flight reads as a single gliding line, never a zig-zag
+  const pts = [points[0], ...points, points[points.length - 1]];
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < pts.length - 2; i++) {
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2];
+      ctx.bezierCurveTo(
+        p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+        p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6,
+        p2.x, p2.y,
+      );
+    }
+  };
   ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.strokeStyle = colour;
+  ctx.lineCap = 'round';
+  // the glow the path leaves hanging in the air
+  trace();
+  ctx.globalAlpha = alpha * 0.28;
+  ctx.lineWidth = 6.5;
+  ctx.stroke();
+  // the dotted line itself
+  trace();
+  ctx.globalAlpha = alpha;
   ctx.lineWidth = 2.4;
   ctx.setLineDash(dash);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length - 1; i++) {
-    const mx = (points[i].x + points[i + 1].x) / 2;
-    const my = (points[i].y + points[i + 1].y) / 2 - 6;
-    ctx.quadraticCurveTo(points[i].x, points[i].y, mx, my);
-  }
-  const last = points[points.length - 1];
-  ctx.lineTo(last.x, last.y);
   ctx.stroke();
+  ctx.setLineDash([]);
+  // drifting pollen: dots of varied size sprinkled along the curve's length,
+  // bowed a little above the straight line between stops, as if on the air
+  const segLens = [];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const seg = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    segLens.push(seg);
+    total += seg;
+  }
+  for (let d = 15; d < total - 6; d += 26) {
+    let walk = d;
+    let i = 0;
+    while (walk > segLens[i]) { walk -= segLens[i]; i++; }
+    const a = points[i];
+    const b = points[i + 1];
+    const f = segLens[i] === 0 ? 0 : walk / segLens[i];
+    const px = a.x + (b.x - a.x) * f;
+    const py = a.y + (b.y - a.y) * f - Math.sin(f * Math.PI) * 7;
+    const hh = hash01(Math.round(px * 1.7 + py * 2.9));
+    ctx.globalAlpha = alpha * (0.35 + hh * 0.5);
+    ellipse(ctx, px, py, 1.4 + hh * 1.9, 1.4 + hh * 1.9, colour);
+  }
   ctx.restore();
 }
 
@@ -347,22 +550,55 @@ export function drawBadge(ctx, x, y, label, { fill = ACCENT_FILL, px = 17 } = {}
 export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
   ctx.save();
   ctx.translate(x, soilY);
-  // legs + boots
+  // legs + boots: rounded, planted a half-step apart
   ctx.fillStyle = '#7A4A35';
-  ctx.fillRect(-11, -26, 8, 22);
-  ctx.fillRect(4, -26, 8, 22);
+  roundRect(ctx, -11, -27, 8.6, 22, 3.5);
+  ctx.fill();
+  roundRect(ctx, 3.4, -26, 8.6, 21, 3.5);
+  ctx.fill();
   ctx.fillStyle = '#4A3226';
-  ctx.fillRect(-13, -6, 12, 6);
-  ctx.fillRect(3, -6, 12, 6);
-  // apron body
+  roundRect(ctx, -13.5, -7, 12.5, 6.5, 3);
+  ctx.fill();
+  roundRect(ctx, 2.5, -6, 13, 6.5, 3);
+  ctx.fill();
+  // far arm, resting at the hip
+  ctx.strokeStyle = '#6E9450';
+  ctx.lineWidth = 6.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-13, -50);
+  ctx.quadraticCurveTo(-20, -38, -14, -28);
+  ctx.stroke();
+  ellipse(ctx, -14, -27, 3.4, 3.4, '#F2C29B');
+  // apron body, a stitched pocket, a red neckerchief
   roundRect(ctx, -15, -58, 30, 36, 8);
   ctx.fillStyle = '#7FA65C';
   ctx.fill();
   roundRect(ctx, -10, -50, 20, 22, 5);
   ctx.fillStyle = '#F2C14E';
   ctx.fill();
-  // head + hat
-  ellipse(ctx, 0, -70, 11, 12, '#F2C29B');
+  ctx.strokeStyle = 'rgba(70,51,42,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 3]);
+  roundRect(ctx, -6, -34, 12, 9, 3);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#C2452D';
+  ctx.beginPath();
+  ctx.moveTo(-6, -57);
+  ctx.lineTo(6, -57);
+  ctx.lineTo(0, -48);
+  ctx.closePath();
+  ctx.fill();
+  // head: hair swept under the hat, one eye, a small smile
+  ellipse(ctx, 0, -73, 11.4, 10, '#8A5A33');
+  ellipse(ctx, 0, -68, 10.2, 10.6, '#F2C29B');
+  ellipse(ctx, 4.2, -68, 1.3, 1.6, INK);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(2.4, -63.5, 3.2, Math.PI * 0.15, Math.PI * 0.75);
+  ctx.stroke();
   ctx.fillStyle = '#E8B84B';
   ctx.beginPath();
   ctx.ellipse(0, -79, 19, 5, 0, 0, Math.PI * 2);
@@ -370,13 +606,19 @@ export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
   ctx.beginPath();
   ctx.ellipse(0, -84, 10, 7, 0, Math.PI, Math.PI * 2);
   ctx.fill();
-  // arm + watering can, tilted with droplets when watering
-  ctx.strokeStyle = '#F2C29B';
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
+  ellipse(ctx, -3, -86, 3.4, 1.8, 'rgba(255,246,200,0.55)');
+  // near arm: a green sleeve, then the hand on the can
+  ctx.strokeStyle = '#7FA65C';
+  ctx.lineWidth = 6.5;
   ctx.beginPath();
   ctx.moveTo(12, -52);
-  ctx.lineTo(30, -40);
+  ctx.quadraticCurveTo(19, -47, 24, -43);
+  ctx.stroke();
+  ctx.strokeStyle = '#F2C29B';
+  ctx.lineWidth = 5.4;
+  ctx.beginPath();
+  ctx.moveTo(24, -43);
+  ctx.lineTo(31, -39);
   ctx.stroke();
   ctx.save();
   ctx.translate(38, -36);
@@ -384,6 +626,10 @@ export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
   ctx.fillStyle = '#C96F4A';
   roundRect(ctx, -6, -10, 22, 16, 4);
   ctx.fill();
+  roundRect(ctx, -3, -8, 7, 12, 2.5);
+  ctx.fillStyle = 'rgba(255, 220, 190, 0.5)';
+  ctx.fill();
+  ctx.fillStyle = '#C96F4A';
   ctx.beginPath(); // spout
   ctx.moveTo(14, -4);
   ctx.lineTo(26, 4);
@@ -397,7 +643,13 @@ export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
   ctx.stroke();
   ctx.restore();
   if (watering) {
-    ctx.fillStyle = 'rgba(90, 160, 220, 0.8)';
+    // the stream arcs out of the spout before it breaks into droplets
+    ctx.strokeStyle = 'rgba(90, 160, 220, 0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(60, -20);
+    ctx.quadraticCurveTo(68, -10, 69, 2);
+    ctx.stroke();
     for (let i = 0; i < 7; i++) {
       const dx = 58 + (i % 3) * 7;
       const dy = -18 + Math.floor(i / 3) * 9 + (i % 2) * 3;
@@ -410,6 +662,14 @@ export function drawGardener(ctx, x, soilY, { watering = false } = {}) {
 export function drawHive(ctx, x, y, { night = false } = {}) {
   ctx.save();
   ctx.translate(x, y);
+  // a domed cap over the stacked bands
+  ctx.beginPath();
+  ctx.ellipse(0, -45, 21.5, 9.5, 0, Math.PI, Math.PI * 2);
+  ctx.fillStyle = night ? '#7A5F40' : '#D9A44A';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(70,51,42,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
   ctx.fillStyle = night ? '#6B543A' : '#C98F3D';
   for (let i = 0; i < 3; i++) {
     roundRect(ctx, -20 + i * 2, -46 + i * 14, 40 - i * 4, 12, 4);
@@ -417,8 +677,18 @@ export function drawHive(ctx, x, y, { night = false } = {}) {
     ctx.strokeStyle = 'rgba(70,51,42,0.35)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
+    // the shade each band throws on the one below
+    ctx.fillStyle = 'rgba(70,51,42,0.16)';
+    ctx.fillRect(-17 + i * 2, -46 + i * 14 + 9.6, 34 - i * 4, 2.4);
+    // and the light it catches along its top edge
+    ctx.fillStyle = night ? 'rgba(255, 220, 150, 0.14)' : 'rgba(255, 240, 190, 0.30)';
+    ctx.fillRect(-17 + i * 2, -46 + i * 14 + 1, 34 - i * 4, 1.8);
   }
-  ellipse(ctx, 0, -12, 5, 4, night ? '#2E2440' : '#5B3A29'); // door
+  // the door: an arch, lamplit from inside after dark
+  roundRect(ctx, -4.6, -19, 9.2, 11, 4.6);
+  ctx.fillStyle = night ? '#FFD66B' : '#5B3A29';
+  ctx.fill();
+  if (night) ellipse(ctx, 0, -14.5, 1.6, 2.2, 'rgba(255, 250, 220, 0.85)');
   ctx.fillStyle = night ? '#57507E' : '#8A6642';
   ctx.fillRect(-16, 0, 4, 10);
   ctx.fillRect(12, 0, 4, 10);
@@ -442,18 +712,27 @@ export function drawSky(ctx, { night = false, weather = 0 } = {}) {
       ctx.fillRect(sx, sy, 2.2, 2.2);
     }
     ctx.globalAlpha = 1;
+    // moonlight: a layered halo round the moon, and a cool wash pooled along
+    // the horizon where the light lands
+    glowDiscs(ctx, 1170, 52, 30, '228, 238, 255', [0.05, 0.07, 0.10]);
+    ellipse(ctx, 640, 232, 720, 55, 'rgba(150, 170, 255, 0.05)');
     ellipse(ctx, 1170, 52, 30, 30, '#F5EFE0');
     ellipse(ctx, 1158, 44, 26, 26, '#141C3E');
   } else {
-    // sun: two flat concentric discs, low over the hills
+    // golden-hour key light: layered glow round the sun, warmth pooled along
+    // the horizon, then the sun itself — two flat discs, low over the hills
+    glowDiscs(ctx, 120, 126, 27, '255, 205, 95', [0.06, 0.09, 0.13]);
+    ellipse(ctx, 640, 234, 720, 58, 'rgba(255, 196, 100, 0.10)');
     ellipse(ctx, 120, 126, 40, 40, 'rgba(255, 214, 107, 0.35)');
     ellipse(ctx, 120, 126, 22, 22, '#FFD66B');
-    // clouds in the visible sky band
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ellipse(ctx, 113, 119, 7, 7, 'rgba(255, 250, 220, 0.65)');
+    // clouds in the visible sky band, each with a soft shaded belly
     for (const [cx, cy, s] of [[360, 122, 0.9], [720, 112, 0.7], [1030, 128, 1.0]]) {
+      ellipse(ctx, cx + 2 * s, cy + 8 * s, 32 * s, 10 * s, 'rgba(168, 205, 228, 0.45)');
       ellipse(ctx, cx, cy, 34 * s, 13 * s, 'rgba(255,255,255,0.85)');
       ellipse(ctx, cx + 24 * s, cy + 3 * s, 24 * s, 10 * s, 'rgba(255,255,255,0.85)');
       ellipse(ctx, cx - 26 * s, cy + 4 * s, 22 * s, 9 * s, 'rgba(255,255,255,0.85)');
+      ellipse(ctx, cx - 8 * s, cy - 5 * s, 18 * s, 7 * s, 'rgba(255,255,255,0.9)');
     }
     if (weather === 3 || weather === 5) {
       ctx.fillStyle = 'rgba(120, 130, 150, 0.35)';
@@ -480,11 +759,17 @@ export function drawTerraces(ctx, { night = false } = {}) {
     ctx.fillStyle = night ? '#3B3A5E' : '#C9B18C';
     roundRect(ctx, GARDEN_X - 14, y + 62, GARDEN_W + 28, 26, 6);
     ctx.fill();
+    // the light the wall's cap catches
+    ctx.fillStyle = night ? 'rgba(200, 215, 255, 0.10)' : 'rgba(255, 246, 214, 0.35)';
+    ctx.fillRect(GARDEN_X - 8, y + 63.5, GARDEN_W + 16, 2.2);
     ctx.fillStyle = night ? 'rgba(255,255,255,0.06)' : 'rgba(70,51,42,0.10)';
     for (let sx = 0; sx < 9; sx++) ctx.fillRect(GARDEN_X + 30 + sx * 112, y + 66, 3, 18);
-    // grass lip
+    // grass lip, with a bright worn line along its top edge
     ctx.fillStyle = night ? '#2E4A3E' : '#79A85E';
     roundRect(ctx, GARDEN_X - 14, y - 30, GARDEN_W + 28, 20, 9);
+    ctx.fill();
+    ctx.fillStyle = night ? 'rgba(190, 230, 200, 0.10)' : 'rgba(240, 255, 205, 0.38)';
+    roundRect(ctx, GARDEN_X - 10, y - 29, GARDEN_W + 20, 3.4, 1.7);
     ctx.fill();
     // soil bed: flat fill with one flat shadow strip along the base
     ctx.fillStyle = night ? '#453658' : '#8A6642';
@@ -509,6 +794,16 @@ export function drawPlots(ctx, state, { night = false, popped = new Set(), popSc
     const p = plotPos(idx);
     const flower = FLOWERS[plot.variety];
     const stage = stageOf(plot);
+    if (stage >= 4) {
+      // a pool of light gathers on the soil under every open bloom — warm
+      // gold by day; at night the moonflowers pool moonlight, the rest sit
+      // in a faint cool wash
+      if (night) {
+        lightPool(ctx, p.x, p.soilY + 4, 42, 8, flower.night ? '255, 240, 190' : '165, 180, 255', flower.night ? 0.13 : 0.05);
+      } else {
+        lightPool(ctx, p.x, p.soilY + 4, 44, 8, '255, 213, 120', 0.13);
+      }
+    }
     const isPop = popped.has(idx);
     drawFlower(ctx, p.x, p.soilY, flower, stage, {
       night,
@@ -728,6 +1023,7 @@ export function renderDayScene(ctx, state, scene = {}) {
   drawPlots(ctx, state, { popped, popScale });
   drawTerraceLabels(ctx);
   // hives on Hivebank's right end, gardener at its left, can in hand
+  glowDiscs(ctx, 1228, TERRACE_Y[1] + 40, 30, '255, 205, 110', [0.04, 0.06, 0.08]);
   drawHive(ctx, 1228, TERRACE_Y[1] + 66);
   drawGardener(ctx, 268, TERRACE_Y[1] + 66, { watering: scene.hand === 'water' || !scene.hand });
   if (flight && poppedCount > 0) {
@@ -756,20 +1052,27 @@ export function renderDayScene(ctx, state, scene = {}) {
       const p = plotPos(v.plot);
       text(ctx, `+${v.points}`, p.x, p.soilY - 120, { px: 15, colour: ACCENT, align: 'center', weight: 700 });
     });
-    // bees: two resting on recent pops, one mid-flight to the next bloom
+    // bees: two resting on recent pops — each tilted its own way, wings at
+    // its own beat — and one mid-flight, nose along the climb to the next
     const beeSpots = flight.visits.slice(Math.max(0, poppedCount - 2), poppedCount);
     beeSpots.forEach((v, i) => {
       const p = plotPos(v.plot);
-      drawBee(ctx, p.x + 16, p.soilY - 62, { dir: i % 2 === 0 ? 1 : -1, t: i * 1.7 });
+      drawBee(ctx, p.x + 16, p.soilY - 62, {
+        dir: i % 2 === 0 ? 1 : -1, t: i * 1.7,
+        rot: i % 2 === 0 ? -0.14 : 0.12, scale: 0.96 + i * 0.07,
+      });
     });
     const next = flight.visits[poppedCount];
     if (next) {
       const a = plotPos(last.plot);
       const b = plotPos(next.plot);
-      drawBee(ctx, (a.x + b.x) / 2, (a.soilY + b.soilY) / 2 - 66, { dir: b.x > a.x ? 1 : -1, t: 0.6 });
+      const dir = b.x > a.x ? 1 : -1;
+      const tilt = Math.max(-0.42, Math.min(0.42, (b.soilY - a.soilY) * 0.004)) * dir;
+      drawBee(ctx, (a.x + b.x) / 2, (a.soilY + b.soilY) / 2 - 66, { dir, t: 0.6, rot: tilt, scale: 1.05 });
       drawTrail(ctx, [{ x: a.x, y: a.soilY - 56 }, { x: (a.x + b.x) / 2, y: (a.soilY + b.soilY) / 2 - 66 }], { alpha: 0.35 });
     }
   }
+  vignette(ctx);
   drawTopBar(ctx, state);
   drawCalendar(ctx, state);
   drawSidePanel(ctx, state, { hand: scene.hand ?? 'water', flight, market: scene.market ?? 0 });
@@ -793,14 +1096,19 @@ export function renderDayScene(ctx, state, scene = {}) {
 export function renderNightScene(ctx, state, report = state.lastNight) {
   drawSky(ctx, { night: true });
   drawTerraces(ctx, { night: true });
-  // fireflies over the beds: flat dots at fixed, deterministic spots
+  // fireflies over the beds: flat dots at fixed, deterministic spots, each
+  // its own size and brightness, the brightest wearing a faint halo
   for (let i = 0; i < 16; i++) {
     const fx = 290 + ((i * 173) % 930);
     const fy = 168 + ((i * 97) % 470);
-    ellipse(ctx, fx, fy, 2.4, 2.4, 'rgba(255, 230, 150, 0.75)');
+    const fh = hash01(i * 3.7 + 11.3);
+    if (fh > 0.55) ellipse(ctx, fx, fy, 5.5, 5.5, 'rgba(255, 230, 150, 0.10)');
+    ellipse(ctx, fx, fy, 1.7 + fh * 1.6, 1.7 + fh * 1.6, `rgba(255, 230, 150, ${0.5 + fh * 0.35})`);
   }
   drawPlots(ctx, state, { night: true });
   drawTerraceLabels(ctx, { night: true });
+  // warm honey light spills from the hive across its end of Hivebank
+  glowDiscs(ctx, 1228, TERRACE_Y[1] + 40, 30, '255, 190, 90', [0.05, 0.08, 0.12]);
   drawHive(ctx, 1228, TERRACE_Y[1] + 66, { night: true });
   // moths drift between the moonflowers on pale dotted arcs
   const moonIdx = state.plots
@@ -815,15 +1123,18 @@ export function renderNightScene(ctx, state, report = state.lastNight) {
     for (let m = 0; m < Math.min(5, moonIdx.length); m++) {
       const a = pts[m];
       const b = pts[(m + 1) % pts.length];
-      drawMoth(ctx, (a.x + b.x) / 2, (a.y + b.y) / 2 - 14 - (m % 3) * 6, { t: m * 1.3 });
+      drawMoth(ctx, (a.x + b.x) / 2, (a.y + b.y) / 2 - 14 - (m % 3) * 6, {
+        t: m * 1.3, rot: Math.sin(m * 2.1) * 0.22, scale: 0.92 + (m % 3) * 0.08,
+      });
     }
   }
   moonIdx.slice(0, 3).forEach((i) => {
     const p = plotPos(i);
-    drawMoth(ctx, p.x + 14, p.soilY - 64, { t: i });
+    drawMoth(ctx, p.x + 14, p.soilY - 64, { t: i, rot: Math.sin(i * 1.9) * 0.18 });
   });
   // repaint the terrace names last: a resting moth must never hide one
   drawTerraceLabels(ctx, { night: true });
+  vignette(ctx, { night: true });
   drawTopBar(ctx, state, { night: true });
   drawCalendar(ctx, state, { night: true });
   // left column: the per-terrace night reports
@@ -894,6 +1205,7 @@ export function renderLedger(ctx, state) {
     const y = 178 + row * 168;
     const f = FLOWERS[vi];
     card(ctx, x, y, 212, 156, { shadow: false });
+    lightPool(ctx, x + 34, y + 110, 24, 5, '255, 213, 120', 0.16);
     drawFlower(ctx, x + 34, y + 108, f, 4, { scale: 0.92 });
     drawFitText(ctx, f.name, x + 64, y + 26, 140, { px: 14.5, weight: 700 });
     text(ctx, `${FAMILIES[f.family].name} · nectar ${f.nectar} · ${f.grow}d to bloom`, x + 64, y + 45, { px: 11, colour: INK_SOFT, weight: 600 });
@@ -956,23 +1268,30 @@ export function renderLedger(ctx, state) {
 
 export function renderFair(ctx, state, fair = state.lastFair) {
   drawSky(ctx, { weather: 0 });
-  // bunting across the top of the garden
-  for (let i = 0; i < 16; i++) {
-    const x = 252 + i * 64;
-    ctx.fillStyle = ['#E86A7A', '#F2C14E', '#7FA65C', '#7E93D6'][i % 4];
-    ctx.beginPath();
-    ctx.moveTo(x, 108);
-    ctx.lineTo(x + 30, 108);
-    ctx.lineTo(x + 15, 130);
-    ctx.closePath();
-    ctx.fill();
-  }
+  // bunting across the top of the garden, on a string that sags between its
+  // ties — every flag hangs from the curve at its own fluttering angle
+  const sagY = (x) => 108 + Math.sin(((x - 252) % 128) / 128 * Math.PI) * 13;
   ctx.strokeStyle = 'rgba(70,51,42,0.4)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(252, 108);
-  ctx.lineTo(1264, 108);
+  ctx.moveTo(252, sagY(252));
+  for (let x = 252; x < 1264; x += 16) ctx.lineTo(x + 16, sagY(x + 16));
   ctx.stroke();
+  for (let i = 0; i < 16; i++) {
+    const xm = 252 + i * 64 + 15;
+    const fh = hash01(i * 5.3 + 2.1);
+    ctx.save();
+    ctx.translate(xm, sagY(xm));
+    ctx.rotate(Math.cos(((xm - 252) % 128) / 128 * Math.PI) * 0.21);
+    ctx.fillStyle = ['#E86A7A', '#F2C14E', '#7FA65C', '#7E93D6'][i % 4];
+    ctx.beginPath();
+    ctx.moveTo(-15, 0);
+    ctx.lineTo(15, 0);
+    ctx.lineTo((fh - 0.5) * 5, 20 + fh * 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   drawTerraces(ctx);
   drawPlots(ctx, state);
   drawTerraceLabels(ctx);
@@ -1006,6 +1325,7 @@ export function renderFair(ctx, state, fair = state.lastFair) {
   Object.keys(HONEYS).slice(0, 5).forEach((_, i) => {
     drawJar(ctx, 960 + i * 52, 596, 0.65 + (i % 3) * 0.15, { h: 38 });
   });
+  vignette(ctx);
   drawTopBar(ctx, state);
   drawCalendar(ctx, state);
   if (!shown) return;
