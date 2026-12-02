@@ -28,27 +28,29 @@ const GARDEN_X = 252;
 const GARDEN_W = 1012;
 
 // ---- painted-stage staging -----------------------------------------------------
-// The two paintings were not composed on the game's flat grid: the day
-// terraces run almost level but sit ~18px above the vector rows and drift
-// gently down to the right, and the night terraces are a staircase that
-// descends to the right, its upper treads ending mid-frame. So when a
+// The two paintings were not composed on the game's flat grid, so when a
 // painting is hung, each plot's soil line is probed from that painting —
 // per terrace, per column, in stage coordinates — and the flat grid stands
-// down. (Probed from the paintings' bed surfaces: the bottom of each flower
-// band, where the painted stems root.) Without a painting, the vector
-// terraces keep the old flat rows.
+// down. (Probed from the paintings' own terrace lines: the bottom edge of
+// each band, where a tread's front lip falls.) Without a painting, the
+// vector terraces keep the old flat rows.
+// The quiet pair (hung for the final) is all mist and calm bands: the day
+// terraces run level under a band of distant blurred bloom — the only
+// flower colour in the backdrop, kept far away so the game's own blooms
+// are the most bloomed things in frame — and the night terraces are dark
+// treads under the moon, their edges found by luminance ridge and drift.
 const STAGED_SOIL = {
   day: [
-    [242, 238, 234, 234, 242, 253, 264, 275],
-    [368, 365, 361, 357, 361, 368, 380, 391],
-    [491, 488, 484, 480, 484, 491, 503, 514],
-    [626, 622, 618, 614, 618, 626, 637, 648],
+    [289, 289, 289, 289, 289, 289, 289, 289],
+    [393, 393, 393, 393, 393, 393, 393, 393],
+    [495, 495, 495, 495, 495, 495, 495, 495],
+    [601, 601, 601, 601, 601, 601, 601, 601],
   ],
   night: [
-    [290, 290, 294, 313, 328, 342, 357, 372],
-    [376, 376, 378, 381, 391, 413, 436, 454],
-    [462, 456, 456, 458, 466, 480, 506, 532],
-    [618, 611, 588, 570, 562, 573, 588, 607],
+    [386, 387, 399, 400, 401, 405, 413, 409],
+    [482, 478, 478, 478, 478, 479, 479, 488],
+    [581, 571, 571, 572, 573, 573, 575, 576],
+    [657, 658, 656, 660, 662, 662, 661, 652],
   ],
 };
 
@@ -907,8 +909,8 @@ export function drawPlots(ctx, state, { night = false, popped = new Set(), popSc
       // reads as planted IN the painted garden — never pasted in front of
       // it, and never rooted in sky where a terrace tread has ended
       ellipse(ctx, p.x, p.soilY + 5, night ? 52 : 57, 11, night ? 'rgba(12, 10, 30, 0.40)' : 'rgba(80, 52, 26, 0.42)');
-      ellipse(ctx, p.x, p.soilY + 2.5, night ? 43 : 47, 8.5, night ? '#2C2752' : '#77552F');
-      ellipse(ctx, p.x, p.soilY, night ? 35 : 38, 6.5, night ? '#332F60' : '#8A6642');
+      ellipse(ctx, p.x, p.soilY + 2.5, night ? 43 : 47, 8.5, night ? '#1F2A3E' : '#77552F');
+      ellipse(ctx, p.x, p.soilY, night ? 35 : 38, 6.5, night ? '#2C3D59' : '#8A6642');
       ellipse(ctx, p.x - 8, p.soilY - 1.5, 22, 3.4, night ? 'rgba(190, 200, 255, 0.13)' : 'rgba(255, 240, 200, 0.20)');
     }
     if (plot.variety < 0) return;
@@ -926,9 +928,9 @@ export function drawPlots(ctx, state, { night = false, popped = new Set(), popSc
       }
     }
     if (painted && stage >= 3) {
-      // a breath of backlight behind every opening bloom: the painting is
-      // busy and saturated, so the game's own flowers wear a soft halo of
-      // the scene's light and lift clear of the painted drifts behind them
+      // a breath of backlight behind every opening bloom: the backdrop is
+      // mist and hush, so the game's own flowers wear a soft halo of the
+      // scene's light and stand as the brightest living things on stage
       glowDiscs(ctx, p.x, p.soilY - 50 * sc, 23, night ? '205, 214, 255' : '255, 238, 190', [0.05, 0.08, 0.11]);
     }
     const isPop = popped.has(idx);
