@@ -27,13 +27,54 @@ const TERRACE_Y = [196, 320, 444, 568];
 const GARDEN_X = 252;
 const GARDEN_W = 1012;
 
+// ---- painted-stage staging -----------------------------------------------------
+// The two paintings were not composed on the game's flat grid: the day
+// terraces run almost level but sit ~18px above the vector rows and drift
+// gently down to the right, and the night terraces are a staircase that
+// descends to the right, its upper treads ending mid-frame. So when a
+// painting is hung, each plot's soil line is probed from that painting —
+// per terrace, per column, in stage coordinates — and the flat grid stands
+// down. (Probed from the paintings' bed surfaces: the bottom of each flower
+// band, where the painted stems root.) Without a painting, the vector
+// terraces keep the old flat rows.
+const STAGED_SOIL = {
+  day: [
+    [242, 238, 234, 234, 242, 253, 264, 275],
+    [368, 365, 361, 357, 361, 368, 380, 391],
+    [491, 488, 484, 480, 484, 491, 503, 514],
+    [626, 622, 618, 614, 618, 626, 637, 648],
+  ],
+  night: [
+    [290, 290, 294, 313, 328, 342, 357, 372],
+    [376, 376, 378, 381, 391, 413, 436, 454],
+    [462, 456, 456, 458, 466, 480, 506, 532],
+    [618, 611, 588, 570, 562, 573, 588, 607],
+  ],
+};
+
+// Which painted stage the scene being drawn (or last drawn, for the game's
+// click map) is playing on: 'day' | 'night' | null for the vector stage.
+let stagingMode = null;
+
+export function setStagingMode(mode) {
+  stagingMode = mode;
+}
+
+export function soilAt(t, col) {
+  if (stagingMode && backdropReady(stagingMode === 'night')) {
+    return STAGED_SOIL[stagingMode][t][col];
+  }
+  return TERRACE_Y[t] + 66;
+}
+
 export function plotPos(idx) {
   const t = terraceOf(idx);
   const col = idx % PLOTS_PER_TERRACE;
+  const soilY = soilAt(t, col);
   return {
     x: GARDEN_X + (col + 0.5) * (GARDEN_W / PLOTS_PER_TERRACE),
-    soilY: TERRACE_Y[t] + 66,
-    headY: TERRACE_Y[t] + 14,
+    soilY,
+    headY: soilY - 52,
     terrace: t,
     col,
   };
@@ -212,6 +253,13 @@ export function drawFlower(ctx, x, soilY, flower, stage, { scale = 1, night = fa
     return;
   }
   const colour = flower.colour;
+  if (stage >= 3) {
+    // the bloom's own soft shadow, pooled on the bed behind and below the
+    // head: it anchors the flower to its soil and gives the petals one
+    // dark ground to read against, however busy the scene behind them is
+    const shR = (stage === 4 ? 15 : 8) * vs;
+    ellipse(ctx, x + lean * 0.6, soilY - 4 * vs, shR * 1.5, shR * 0.42, night ? 'rgba(10, 10, 28, 0.30)' : 'rgba(74, 44, 18, 0.26)');
+  }
   if (stage === 3) {
     // closed bud, cupped by a sepal arc that follows the lean
     ctx.beginPath();
@@ -238,9 +286,14 @@ export function drawFlower(ctx, x, soilY, flower, stage, { scale = 1, night = fa
     ellipse(ctx, headX, cy, r * 1.7, r * 1.7, 'rgba(255, 244, 190, 0.16)');
   }
   ctx.fillStyle = colour;
-  ctx.strokeStyle = 'rgba(70, 51, 42, 0.45)';
-  ctx.lineWidth = 1.3 * vs;
+  ctx.strokeStyle = 'rgba(70, 51, 42, 0.62)';
+  ctx.lineWidth = 1.7 * vs;
   const shape = FAMILIES[flower.family].shape;
+  if (shape !== 'spike') {
+    // one soft shadow pooled behind the bloom head, so the ring of petals
+    // reads as a single flower against whatever grows behind it
+    ellipse(ctx, headX, cy + r * 0.18, r * 1.14, r * 1.04, night ? 'rgba(10, 10, 30, 0.26)' : 'rgba(74, 44, 18, 0.20)');
+  }
   if (shape === 'daisy') {
     for (let i = 0; i < 8; i++) {
       const a = rot + (i / 8) * Math.PI * 2;
@@ -845,25 +898,43 @@ export function drawTerraces(ctx, { night = false } = {}) {
 }
 
 export function drawPlots(ctx, state, { night = false, popped = new Set(), popScale = new Map(), lush = 1 } = {}) {
+  const painted = backdropReady(night);
   state.plots.forEach((plot, idx) => {
-    if (plot.variety < 0) return;
     const p = plotPos(idx);
+    if (painted) {
+      // every plot gets its own bed on the painted stage: a soft mound of
+      // soil in the painting's own tones, shadowed at its base, so a plant
+      // reads as planted IN the painted garden — never pasted in front of
+      // it, and never rooted in sky where a terrace tread has ended
+      ellipse(ctx, p.x, p.soilY + 5, night ? 52 : 57, 11, night ? 'rgba(12, 10, 30, 0.40)' : 'rgba(80, 52, 26, 0.42)');
+      ellipse(ctx, p.x, p.soilY + 2.5, night ? 43 : 47, 8.5, night ? '#2C2752' : '#77552F');
+      ellipse(ctx, p.x, p.soilY, night ? 35 : 38, 6.5, night ? '#332F60' : '#8A6642');
+      ellipse(ctx, p.x - 8, p.soilY - 1.5, 22, 3.4, night ? 'rgba(190, 200, 255, 0.13)' : 'rgba(255, 240, 200, 0.20)');
+    }
+    if (plot.variety < 0) return;
     const flower = FLOWERS[plot.variety];
     const stage = stageOf(plot);
+    const sc = night ? 1.3 : lush;
     if (stage >= 4) {
       // a pool of light gathers on the soil under every open bloom — warm
       // gold by day; at night the moonflowers pool moonlight, the rest sit
       // in a faint cool wash
       if (night) {
-        lightPool(ctx, p.x, p.soilY + 4, 42, 8, flower.night ? '255, 240, 190' : '165, 180, 255', flower.night ? 0.13 : 0.05);
+        lightPool(ctx, p.x, p.soilY + 4, 42, 8, flower.night ? '255, 240, 190' : '165, 180, 255', flower.night ? 0.13 : 0.08);
       } else {
         lightPool(ctx, p.x, p.soilY + 4, 44 * lush, 8, '255, 213, 120', lush > 1 ? 0.17 : 0.13);
       }
     }
+    if (painted && stage >= 3) {
+      // a breath of backlight behind every opening bloom: the painting is
+      // busy and saturated, so the game's own flowers wear a soft halo of
+      // the scene's light and lift clear of the painted drifts behind them
+      glowDiscs(ctx, p.x, p.soilY - 50 * sc, 23, night ? '205, 214, 255' : '255, 238, 190', [0.05, 0.08, 0.11]);
+    }
     const isPop = popped.has(idx);
     drawFlower(ctx, p.x, p.soilY, flower, stage, {
       night,
-      scale: night ? 1 : lush,
+      scale: sc,
       pop: isPop ? (popScale.get(idx) ?? 0.5) : 0,
     });
     if (isPop) {
@@ -957,7 +1028,9 @@ export function drawCalendar(ctx, state, { night = false } = {}) {
 
 function drawTerraceLabels(ctx, { night = false, shift = {} } = {}) {
   for (let t = 0; t < 4; t++) {
-    const y = TERRACE_Y[t];
+    // the label rides 81px above its row's soil line — on the painted stage
+    // that line is the probed one, read at the label's own end of the row
+    const y = soilAt(t, 1) - 66;
     // indented past the gardener, who stands at the left end of Hivebank —
     // the day frame's hero keeper stands taller, so his two terraces'
     // names shift further right to stay clear of his hat and his can
@@ -1079,6 +1152,7 @@ function drawSidePanel(ctx, state, { hand = 'water', flight = null, market = 0 }
 // ---- FRAME 1: day action --------------------------------------------------------
 
 export function renderDayScene(ctx, state, scene = {}) {
+  setStagingMode('day');
   const flight = scene.flight ?? state.lastFlight;
   const poppedCount = scene.poppedCount ?? (flight ? flight.visits.length : 0);
   const popped = new Set();
@@ -1094,31 +1168,35 @@ export function renderDayScene(ctx, state, scene = {}) {
     drawSky(ctx, { weather: state.weather });
     drawTerraces(ctx);
   }
-  drawPlots(ctx, state, { popped, popScale, lush: 1.38 });
+  drawPlots(ctx, state, { popped, popScale, lush: 1.6 });
   drawTerraceLabels(ctx, { shift: { 0: 150, 1: 150 } });
-  // hives on Hivebank's right end, gardener at its left, can in hand
-  glowDiscs(ctx, 1228, TERRACE_Y[1] + 40, 30, '255, 205, 110', [0.04, 0.06, 0.08]);
-  drawHive(ctx, 1228, TERRACE_Y[1] + 66);
+  // hives on Hivebank's right end, gardener at its left, can in hand — both
+  // standing on the staged soil of the terrace they belong to
+  const hiveSoil = soilAt(1, PLOTS_PER_TERRACE - 1);
+  glowDiscs(ctx, 1228, hiveSoil - 26, 30, '255, 205, 110', [0.04, 0.06, 0.08]);
+  drawHive(ctx, 1228, hiveSoil);
   // the keeper, hero scale — two terraces tall, standing on Hivebank's path
   // in the golden light, his can mid-pour onto the plot beside him
-  glowDiscs(ctx, 330, 300, 60, '255, 205, 110', [0.05, 0.07, 0.09]);
-  drawGardener(ctx, 282, TERRACE_Y[1] + 66, { watering: scene.hand === 'water' || !scene.hand, scale: 2.55, hero: true });
+  const keeperSoil = soilAt(1, 0);
+  glowDiscs(ctx, 330, keeperSoil - 86, 60, '255, 205, 110', [0.05, 0.07, 0.09]);
+  drawGardener(ctx, 282, keeperSoil, { watering: scene.hand === 'water' || !scene.hand, scale: 2.55, hero: true });
   // his bees swarm round him — over his hat, his can and the first Hivebank
   // blooms he is watering, each at its own tilt and wing-beat
+  const swarmDy = keeperSoil - (TERRACE_Y[1] + 66);
   const swarm = [
     [352, 196, 1, 0.4, 1.3, -0.15], [408, 238, -1, 1.9, 1.45, 0.1],
     [330, 292, 1, 3.1, 1.2, 0.18], [462, 286, -1, 0.8, 1.38, -0.08],
     [392, 168, 1, 2.4, 1.15, -0.2], [505, 330, -1, 1.2, 1.28, 0.14],
     [300, 246, -1, 2.8, 1.22, 0.06],
   ];
-  swarm.forEach(([bx, by, dir, t, sc, rot]) => drawBee(ctx, bx, by, { dir, t, scale: sc, rot }));
+  swarm.forEach(([bx, by, dir, t, sc, rot]) => drawBee(ctx, bx, by + swarmDy, { dir, t, scale: sc, rot }));
   if (flight && poppedCount > 0) {
     // the bloomline the bees walked, dotted in amber
     const path = flight.visits.slice(0, poppedCount).map((v) => {
       const p = plotPos(v.plot);
       return { x: p.x, y: p.soilY - 56 };
     });
-    drawTrail(ctx, [{ x: 1228, y: TERRACE_Y[1] + 10 }, ...path]);
+    drawTrail(ctx, [{ x: 1228, y: hiveSoil - 56 }, ...path]);
     // chain tier badges on the first pop of each tier, and on the latest pop
     const badgeAt = new Map();
     flight.visits.slice(0, poppedCount).forEach((v) => {
@@ -1237,6 +1315,7 @@ export function renderDayScene(ctx, state, scene = {}) {
 // ---- FRAME 2: night bloom -------------------------------------------------------
 
 export function renderNightScene(ctx, state, report = state.lastNight) {
+  setStagingMode('night');
   if (backdropReady(true)) drawBackdrop(ctx, { night: true });
   else {
     drawSky(ctx, { night: true });
@@ -1253,9 +1332,11 @@ export function renderNightScene(ctx, state, report = state.lastNight) {
   }
   drawPlots(ctx, state, { night: true });
   drawTerraceLabels(ctx, { night: true });
-  // warm honey light spills from the hive across its end of Hivebank
-  glowDiscs(ctx, 1228, TERRACE_Y[1] + 40, 30, '255, 190, 90', [0.05, 0.08, 0.12]);
-  drawHive(ctx, 1228, TERRACE_Y[1] + 66, { night: true });
+  // warm honey light spills from the hive across its end of Hivebank,
+  // standing on Hivebank's staged soil at the garden's right end
+  const hiveSoil = soilAt(1, PLOTS_PER_TERRACE - 1);
+  glowDiscs(ctx, 1228, hiveSoil - 26, 30, '255, 190, 90', [0.05, 0.08, 0.12]);
+  drawHive(ctx, 1228, hiveSoil, { night: true });
   // moths drift between the moonflowers on pale dotted arcs
   const moonIdx = state.plots
     .map((p, i) => (isBlooming(p) && FLOWERS[p.variety].night ? i : -1))
@@ -1325,6 +1406,7 @@ export function renderNightScene(ctx, state, report = state.lastNight) {
 export const LEDGER_PICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24, 29, 30, 35];
 
 export function renderLedger(ctx, state) {
+  setStagingMode(null);
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#D9BE8C';
@@ -1416,6 +1498,7 @@ export function renderLedger(ctx, state) {
 // ---- FRAME 4: the honey fair ------------------------------------------------------
 
 export function renderFair(ctx, state, fair = state.lastFair) {
+  setStagingMode('day');
   const painted = backdropReady(false);
   if (painted) drawBackdrop(ctx);
   else drawSky(ctx, { weather: 0 });
@@ -1444,7 +1527,7 @@ export function renderFair(ctx, state, fair = state.lastFair) {
     ctx.restore();
   }
   if (!painted) drawTerraces(ctx);
-  drawPlots(ctx, state, { lush: 1.38 });
+  drawPlots(ctx, state, { lush: 1.6 });
   drawTerraceLabels(ctx);
   // the judging table over the lower terraces
   ctx.fillStyle = '#8A6642';
