@@ -30,18 +30,19 @@ function buildDayShot(seed) {
   return fallback;
 }
 
-// Stage a moon garden on the Moonwell, grow it through six real nights, then
-// capture the seventh: moonflowers open, moths at work, the pantry filling.
+// Stage a moon garden across all four terraces, grow it through six real
+// nights, then capture the seventh: moonflowers open on every terrace, moths
+// at work the whole garden over, the pantry filling.
 function buildNightShot(seed) {
   const s = newGame(seed);
   while (s.day < 40) botDay(s);
   const nightVars = [35, 29, 23, 11]; // Starlight Spike, Moonmilk Rose, Midnight Post Poppy, Moonchime Bell
-  nightVars.forEach((v) => { s.seeds[v] = (s.seeds[v] || 0) + 8; });
-  // the keeper digs up the Moonwell and two Amberfall beds for the night shift
-  for (let i = 24; i < 32; i++) { s.plots[i].variety = -1; s.plots[i].progress = 0; }
-  s.plots[18].variety = -1; s.plots[18].progress = 0;
-  s.plots[21].variety = -1; s.plots[21].progress = 0;
-  const spots = [24, 25, 26, 27, 28, 29, 30, 31, 18, 21];
+  nightVars.forEach((v) => { s.seeds[v] = (s.seeds[v] || 0) + 10; });
+  // the keeper replants beds on EVERY terrace with night-opening varieties —
+  // two on Dawnstep, two on Hivebank, two on Amberfall, the full Moonwell —
+  // so the photographed night shift works the whole garden, not one terrace
+  const spots = [2, 5, 10, 13, 18, 21, 24, 25, 26, 27, 28, 29, 30, 31];
+  spots.forEach((i) => { s.plots[i].variety = -1; s.plots[i].progress = 0; });
   spots.forEach((idx, k) => plant(s, idx, nightVars[k % nightVars.length]));
   for (let n = 0; n < 6; n++) {
     s.plots.forEach((p, i) => { if (p.variety >= 0 && p.moisture < 3) water(s, i); });
@@ -50,6 +51,9 @@ function buildNightShot(seed) {
   const flight = planFlights(s);
   s.plots.forEach((p, i) => { if (isBlooming(p) && !FLOWERS[p.variety].night) harvest(s, i); });
   fillHoneys(s, flight.byFamily, flight.chainPeak, flight.visits.length, 0);
+  // one last drink all round before the photographed night, so the slow
+  // seven-night moonflowers (Starlight Spike, Moonmilk Rose) still open
+  s.plots.forEach((p, i) => { if (p.variety >= 0 && p.moisture < 3) water(s, i); });
   resolveNight(s);
   return { state: s };
 }
