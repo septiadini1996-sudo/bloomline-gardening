@@ -713,6 +713,44 @@ export function drawHive(ctx, x, y, { night = false } = {}) {
   ctx.restore();
 }
 
+// ---- the painted stage ---------------------------------------------------------
+// Two paintings hang behind the garden: golden-hour terraces by day, the
+// moonflower terraces by night. The vector actors — keeper, bees, moths, the
+// game's own blooms — play on top of them, and one wash of scene light plus
+// the vignette settle painting and actors into a single world. If a painting
+// has not loaded, the flat vector sky and terraces stand in, unchanged.
+
+const BACKDROPS = { day: null, night: null };
+
+export function setBackdrops({ day = null, night = null } = {}) {
+  BACKDROPS.day = day;
+  BACKDROPS.night = night;
+}
+
+export function backdropReady(night = false) {
+  const img = night ? BACKDROPS.night : BACKDROPS.day;
+  return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+const STAGE = { x: 236, y: 104, w: W - 236, h: 596 };
+
+export function drawBackdrop(ctx, { night = false } = {}) {
+  const img = night ? BACKDROPS.night : BACKDROPS.day;
+  ctx.save();
+  roundRect(ctx, STAGE.x, STAGE.y, STAGE.w, STAGE.h, 18);
+  ctx.clip();
+  ctx.drawImage(img, STAGE.x, STAGE.y, STAGE.w, STAGE.h);
+  // one light over the whole stage: warm gold by day, a cool moonwash by night
+  ctx.fillStyle = night ? 'rgba(16, 24, 66, 0.10)' : 'rgba(255, 178, 74, 0.05)';
+  ctx.fillRect(STAGE.x, STAGE.y, STAGE.w, STAGE.h);
+  ctx.restore();
+  // a keyline in the panel colours, so the stage sits in the page like a card
+  roundRect(ctx, STAGE.x, STAGE.y, STAGE.w, STAGE.h, 18);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = night ? '#4A5A8E' : CREAM_EDGE;
+  ctx.stroke();
+}
+
 // ---- the garden base -----------------------------------------------------------
 
 export function drawSky(ctx, { night = false, weather = 0 } = {}) {
@@ -924,6 +962,17 @@ function drawTerraceLabels(ctx, { night = false, shift = {} } = {}) {
     // the day frame's hero keeper stands taller, so his two terraces'
     // names shift further right to stay clear of his hat and his can
     const dx = shift[t] ?? 0;
+    if (backdropReady(night)) {
+      // over a painting the names need a quiet patch of page to sit on: a
+      // translucent slip in the panel colours behind the whole label line
+      setFont(ctx, 12.5, 700);
+      const nameW = ctx.measureText(TERRACES[t].name.toUpperCase()).width;
+      setFont(ctx, 11.5, 500);
+      const noteW = ctx.measureText(`· ${TERRACES[t].note}`).width;
+      roundRect(ctx, GARDEN_X + 70 + dx, y - 33, nameW + noteW + 22, 27, 8);
+      ctx.fillStyle = night ? 'rgba(20, 26, 54, 0.58)' : 'rgba(255, 247, 230, 0.62)';
+      ctx.fill();
+    }
     text(ctx, TERRACES[t].name.toUpperCase(), GARDEN_X + 78 + dx, y - 15, {
       px: 12.5, colour: night ? '#C9D4F2' : '#3E5A34', weight: 700,
     });
@@ -1040,8 +1089,11 @@ export function renderDayScene(ctx, state, scene = {}) {
       popScale.set(v.plot, i === poppedCount - 1 ? 0.9 : 0.45);
     });
   }
-  drawSky(ctx, { weather: state.weather });
-  drawTerraces(ctx);
+  if (backdropReady(false)) drawBackdrop(ctx);
+  else {
+    drawSky(ctx, { weather: state.weather });
+    drawTerraces(ctx);
+  }
   drawPlots(ctx, state, { popped, popScale, lush: 1.38 });
   drawTerraceLabels(ctx, { shift: { 0: 150, 1: 150 } });
   // hives on Hivebank's right end, gardener at its left, can in hand
@@ -1159,6 +1211,10 @@ export function renderDayScene(ctx, state, scene = {}) {
       drawTrail(ctx, [{ x: a.x, y: a.soilY - 56 }, { x: (a.x + b.x) / 2, y: (a.soilY + b.soilY) / 2 - 66 }], { alpha: 0.35 });
     }
   }
+  // the grade: one warm breath of golden-hour light over painting and actors
+  // alike, so nothing on the stage reads pasted
+  ctx.fillStyle = 'rgba(255, 190, 84, 0.04)';
+  ctx.fillRect(0, 0, W, H);
   vignette(ctx);
   drawTopBar(ctx, state);
   drawCalendar(ctx, state);
@@ -1181,8 +1237,11 @@ export function renderDayScene(ctx, state, scene = {}) {
 // ---- FRAME 2: night bloom -------------------------------------------------------
 
 export function renderNightScene(ctx, state, report = state.lastNight) {
-  drawSky(ctx, { night: true });
-  drawTerraces(ctx, { night: true });
+  if (backdropReady(true)) drawBackdrop(ctx, { night: true });
+  else {
+    drawSky(ctx, { night: true });
+    drawTerraces(ctx, { night: true });
+  }
   // fireflies over the beds: flat dots at fixed, deterministic spots, each
   // its own size and brightness, the brightest wearing a faint halo
   for (let i = 0; i < 16; i++) {
@@ -1221,6 +1280,9 @@ export function renderNightScene(ctx, state, report = state.lastNight) {
   });
   // repaint the terrace names last: a resting moth must never hide one
   drawTerraceLabels(ctx, { night: true });
+  // the grade: one cool breath of moonlight over painting and actors alike
+  ctx.fillStyle = 'rgba(40, 56, 130, 0.05)';
+  ctx.fillRect(0, 0, W, H);
   vignette(ctx, { night: true });
   drawTopBar(ctx, state, { night: true });
   drawCalendar(ctx, state, { night: true });
@@ -1354,7 +1416,9 @@ export function renderLedger(ctx, state) {
 // ---- FRAME 4: the honey fair ------------------------------------------------------
 
 export function renderFair(ctx, state, fair = state.lastFair) {
-  drawSky(ctx, { weather: 0 });
+  const painted = backdropReady(false);
+  if (painted) drawBackdrop(ctx);
+  else drawSky(ctx, { weather: 0 });
   // bunting across the top of the garden, on a string that sags between its
   // ties — every flag hangs from the curve at its own fluttering angle
   const sagY = (x) => 108 + Math.sin(((x - 252) % 128) / 128 * Math.PI) * 13;
@@ -1379,7 +1443,7 @@ export function renderFair(ctx, state, fair = state.lastFair) {
     ctx.fill();
     ctx.restore();
   }
-  drawTerraces(ctx);
+  if (!painted) drawTerraces(ctx);
   drawPlots(ctx, state, { lush: 1.38 });
   drawTerraceLabels(ctx);
   // the judging table over the lower terraces
@@ -1412,6 +1476,9 @@ export function renderFair(ctx, state, fair = state.lastFair) {
   Object.keys(HONEYS).slice(0, 5).forEach((_, i) => {
     drawJar(ctx, 960 + i * 52, 596, 0.65 + (i % 3) * 0.15, { h: 38 });
   });
+  // the same golden grade as the day frame, so the fair sits in one world
+  ctx.fillStyle = 'rgba(255, 190, 84, 0.04)';
+  ctx.fillRect(0, 0, W, H);
   vignette(ctx);
   drawTopBar(ctx, state);
   drawCalendar(ctx, state);

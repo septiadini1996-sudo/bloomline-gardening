@@ -6,7 +6,7 @@ import {
   newGame, botDay, botPrepareDay, planFlights, fillHoneys, resolveNight,
   harvest, plant, water, isBlooming, runCampaign, stageOf,
 } from './sim.mjs';
-import { renderDayScene, renderNightScene, renderLedger, renderFair } from './render.mjs';
+import { renderDayScene, renderNightScene, renderLedger, renderFair, setBackdrops } from './render.mjs';
 import { startGame } from './game.mjs';
 
 const canvas = document.getElementById('game');
@@ -90,6 +90,23 @@ async function boot() {
     document.fonts.add(face);
   } catch {
     // the canvas falls back to a system rounded sans; the game still plays
+  }
+  try {
+    // the painted stage: hang the two garden paintings before anything is
+    // drawn; if either fails to arrive, the vector sky and terraces stand in
+    const load = (src) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    const [day, night] = await Promise.race([
+      Promise.all([load('assets/garden-day.jpg'), load('assets/garden-night.jpg')]),
+      new Promise((r) => setTimeout(() => r([null, null]), 5000)),
+    ]);
+    setBackdrops({ day, night });
+  } catch {
+    // no paintings: the game still plays on its vector stage
   }
   const params = new URLSearchParams(location.search);
   const seed = Number(params.get('seed') ?? 7);
